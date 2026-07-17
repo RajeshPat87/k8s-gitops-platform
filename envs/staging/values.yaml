@@ -1,0 +1,17 @@
+# staging overrides for charts/demo-app
+replicaCount: 2
+
+ingress:
+  enabled: true
+  className: nginx
+  host: demo-staging.localtest.me
+
+autoscaling:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 4
+  targetCPUUtilizationPercentage: 75
+
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 1

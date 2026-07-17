@@ -1,0 +1,26 @@
+# production overrides for charts/demo-app
+# PROTECTED: see .claude/rules/production.md — changes require PR + approval
+replicaCount: 3
+
+ingress:
+  enabled: true
+  className: nginx
+  host: demo.localtest.me
+
+autoscaling:
+  enabled: true
+  minReplicas: 3
+  maxReplicas: 6
+  targetCPUUtilizationPercentage: 70
+
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 2
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    cpu: 500m
+    memory: 256Mi

@@ -1,0 +1,7 @@
+# dev overrides for charts/demo-app
+replicaCount: 1
+
+ingress:
+  enabled: true
+  className: nginx
+  host: demo-dev.localtest.me

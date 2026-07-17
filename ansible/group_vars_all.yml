@@ -1,0 +1,12 @@
+# Shared variables for the bootstrap playbook
+kubectl_context: kind-gitops-platform
+
+argocd_chart_version: "7.7.11"      # argo-cd Helm chart
+kyverno_chart_version: "3.3.4"
+sealed_secrets_chart_version: "2.16.2"
+kube_prometheus_stack_version: "66.3.0"
+ingress_nginx_chart_version: "4.11.3"
+
+# The GitOps repo ArgoCD will watch. Change after you push to GitHub.
+gitops_repo_url: "https://github.com/RajeshPat87/k8s-gitops-platform.git"
+gitops_repo_revision: "main"

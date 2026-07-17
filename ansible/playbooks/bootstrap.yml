@@ -1,0 +1,110 @@
+---
+# Bootstrap the platform stack on the kind cluster.
+# CD itself is ArgoCD's job — this playbook only installs the operators
+# and hands the repo over to ArgoCD (app-of-apps).
+- name: Bootstrap GitOps platform on kind
+  hosts: local
+  gather_facts: false
+  vars_files:
+    - ../group_vars_all.yml
+
+  environment:
+    KUBECONFIG: "{{ lookup('env', 'HOME') }}/.kube/kind-gitops-platform.config"
+
+  tasks:
+    - name: Verify kubectl context
+      ansible.builtin.command: kubectl config current-context
+      register: ctx
+      changed_when: false
+      failed_when: ctx.stdout != kubectl_context
+
+    - name: Add Helm repositories
+      kubernetes.core.helm_repository:
+        name: "{{ item.name }}"
+        repo_url: "{{ item.url }}"
+      loop:
+        - { name: argo,             url: "https://argoproj.github.io/argo-helm" }
+        - { name: kyverno,          url: "https://kyverno.github.io/kyverno" }
+        - { name: sealed-secrets,   url: "https://bitnami-labs.github.io/sealed-secrets" }
+        - { name: prometheus-community, url: "https://prometheus-community.github.io/helm-charts" }
+        - { name: ingress-nginx,    url: "https://kubernetes.github.io/ingress-nginx" }
+
+    - name: Install ingress-nginx (kind-compatible)
+      kubernetes.core.helm:
+        name: ingress-nginx
+        chart_ref: ingress-nginx/ingress-nginx
+        chart_version: "{{ ingress_nginx_chart_version }}"
+        release_namespace: ingress-nginx
+        create_namespace: true
+        wait: true
+        values:
+          controller:
+            hostPort:
+              enabled: true
+            nodeSelector:
+              ingress-ready: "true"
+            tolerations:
+              - key: node-role.kubernetes.io/control-plane
+                operator: Exists
+                effect: NoSchedule
+
+    - name: Install Kyverno (policy enforcement)
+      kubernetes.core.helm:
+        name: kyverno
+        chart_ref: kyverno/kyverno
+        chart_version: "{{ kyverno_chart_version }}"
+        release_namespace: kyverno
+        create_namespace: true
+        wait: true
+
+    - name: Install sealed-secrets controller
+      kubernetes.core.helm:
+        name: sealed-secrets
+        chart_ref: sealed-secrets/sealed-secrets
+        chart_version: "{{ sealed_secrets_chart_version }}"
+        release_namespace: kube-system
+        wait: true
+
+    - name: Install kube-prometheus-stack (observability)
+      kubernetes.core.helm:
+        name: monitoring
+        chart_ref: prometheus-community/kube-prometheus-stack
+        chart_version: "{{ kube_prometheus_stack_version }}"
+        release_namespace: monitoring
+        create_namespace: true
+        wait: false          # heavy chart; let it converge in background
+        values:
+          grafana:
+            adminPassword: admin   # local kind only — never do this beyond dev
+
+    - name: Install ArgoCD
+      kubernetes.core.helm:
+        name: argocd
+        chart_ref: argo/argo-cd
+        chart_version: "{{ argocd_chart_version }}"
+        release_namespace: argocd
+        create_namespace: true
+        wait: true
+        values:
+          configs:
+            params:
+              server.insecure: true   # kind/local only; TLS terminated at ingress
+
+    - name: Apply baseline Kyverno policies from repo
+      ansible.builtin.command: >
+        kubectl apply -f {{ playbook_dir }}/../../policies/kyverno/
+      register: kyverno_apply
+      changed_when: "'configured' in kyverno_apply.stdout or 'created' in kyverno_apply.stdout"
+
+    - name: Hand over to GitOps — apply the ArgoCD root app (app-of-apps)
+      ansible.builtin.command: >
+        kubectl apply -f {{ playbook_dir }}/../../clusters/kind/bootstrap/root-app.yaml
+      register: root_app
+      changed_when: "'configured' in root_app.stdout or 'created' in root_app.stdout"
+
+    - name: Print ArgoCD initial admin password hint
+      ansible.builtin.debug:
+        msg: >
+          Get the ArgoCD admin password with:
+          kubectl -n argocd get secret argocd-initial-admin-secret
+          -o jsonpath='{.data.password}' | base64 -d

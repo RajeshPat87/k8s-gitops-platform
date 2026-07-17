@@ -1,0 +1,20 @@
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: disallow-latest-tag
+spec:
+  validationFailureAction: Enforce
+  background: true
+  rules:
+    - name: require-image-tag
+      match:
+        any:
+          - resources:
+              kinds: [Pod]
+              namespaces: ["demo-*"]
+      validate:
+        message: "Immutable image references required — ':latest' or untagged images are not allowed."
+        pattern:
+          spec:
+            containers:
+              - image: "!*:latest & *:*"
